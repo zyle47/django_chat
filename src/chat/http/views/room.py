@@ -16,6 +16,7 @@ from PIL import Image
 
 from chat.models import ChatImage, ChatRoom, UserRoomRead
 from chat.models.profile import UserProfile
+from chat.services.avatar import ALLOWED_FORMATS
 from chat.services.realtime import publish_room_activity
 from chat.services.room_access import grant_room_access, has_room_access
 from chat.services.room_colors import room_color_for_username
@@ -83,8 +84,8 @@ def room(request, public_id):
         return redirect("index")
 
     if request.user.is_superuser:
-        grant_room_access(request.session, room_obj.name)
-    elif not has_room_access(request.session, room_obj.name):
+        grant_room_access(request.session, room_obj)
+    elif not has_room_access(request.session, room_obj):
         messages.error(
             request, "Enter room password from the lobby to access this room."
         )
@@ -131,7 +132,7 @@ def room(request, public_id):
                 "time": entry.created_at,
                 "expires_at": entry.expires_at,
                 "color": room_color_for_username(room_obj.name, entry.username),
-                "is_mine": entry.username == request.user.username,
+                "is_mine": entry.user_id == request.user.id,
                 "tier": tier_by_user.get(entry.user_id, "bronze"),
             }
         )
@@ -173,7 +174,7 @@ def upload_image(request, public_id):
     room_obj = ChatRoom.objects.filter(public_id=public_id, is_deleted=False).first()
     if room_obj is None:
         return JsonResponse({"error": "Room not found."}, status=404)
-    if not has_room_access(request.session, room_obj.name):
+    if not has_room_access(request.session, room_obj):
         return JsonResponse({"error": "No access."}, status=403)
 
     f = request.FILES.get("image")
@@ -204,14 +205,19 @@ def upload_image(request, public_id):
         seconds=settings.CHAT_IMAGE_EXPIRY_SECONDS
     )
 
-    # Compress to WebP via Pillow (decompression bomb guard applied first)
+    # Re-encode to WebP via Pillow (decompression bomb guard applied first). This
+    # also drops EXIF (GPS, camera), so a file that can't be re-encoded is refused
+    # rather than stored as uploaded.
     try:
         _prev_max = Image.MAX_IMAGE_PIXELS
         Image.MAX_IMAGE_PIXELS = settings.CHAT_IMAGE_MAX_PIXELS
-        pil_img = Image.open(f)
+        pil_img = Image.open(f, formats=ALLOWED_FORMATS)
+        # Pillow itself only warns up to twice the limit.
+        if pil_img.width * pil_img.height > settings.CHAT_IMAGE_MAX_PIXELS:
+            raise ValueError("too many pixels")
         pil_img.verify()  # raises on corrupt files
         f.seek(0)
-        pil_img = Image.open(f)
+        pil_img = Image.open(f, formats=ALLOWED_FORMATS)
         pil_img = (
             pil_img.convert("RGBA")
             if pil_img.mode in ("RGBA", "LA", "P")
@@ -222,8 +228,7 @@ def upload_image(request, public_id):
         buf.seek(0)
         compressed = buf
     except Exception:
-        f.seek(0)
-        compressed = f
+        return JsonResponse({"error": "Could not process image."}, status=400)
     finally:
         Image.MAX_IMAGE_PIXELS = _prev_max
 
@@ -264,7 +269,7 @@ def upload_image(request, public_id):
 @login_required
 def serve_image(request, image_id):
     img = get_object_or_404(ChatImage, id=image_id)
-    if not has_room_access(request.session, img.room.name):
+    if not has_room_access(request.session, img.room):
         raise Http404
     if timezone.now() > img.expires_at:
         raise Http404

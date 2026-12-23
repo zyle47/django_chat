@@ -7,7 +7,7 @@
     <title>Chat Platform</title>
     <link rel="stylesheet" href="{% static 'chat/css/lobby.css' %}" />
 </head>
-<body>
+<body data-superuser="{{ user.is_superuser|lower }}">
     <div class="app">
         {% if user.is_authenticated %}
 
@@ -330,7 +330,6 @@
         </div>
     </div>
 
-    <script>const IS_SUPERUSER = {{ user.is_superuser|lower }};</script>
     <script src="{% static 'chat/js/lobby.js' %}"></script>
     <script src="{% static 'chat/js/pulse.js' %}"></script>
     <script src="{% static 'chat/js/profile.js' %}"></script>

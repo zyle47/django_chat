@@ -5,6 +5,13 @@ services:
     volumes:
       - ./src:/app
     env_file: .env
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: local
+      options:
+        max-size: 5m
+        max-file: "2"
     networks:
       - internal
 
@@ -15,8 +22,16 @@ services:
       - ./tor-data:/var/lib/tor/django_chat
     depends_on:
       - django-chat
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: local
+      options:
+        max-size: 5m
+        max-file: "2"
     networks:
       - internal
+      - tor-egress
     healthcheck:
       test: ["CMD", "sh", "-c", "printf 'AUTHENTICATE\\r\\nGETINFO status/bootstrap-phase\\r\\nQUIT\\r\\n' | nc 127.0.0.1 9051 | grep -q 'PROGRESS=100'"]
       interval: 60s
@@ -25,4 +40,8 @@ services:
       start_period: 120s
 
 networks:
+  # No route to the internet: the app can't reveal the host's IP, even if compromised.
   internal:
+    internal: true
+  # Only the tor container can go out.
+  tor-egress:

@@ -3,18 +3,14 @@ from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.views import LoginView
 from django.shortcuts import redirect, render
 
+from chat.forms import RateLimitedAuthenticationForm
 from chat.services.rate_limit import is_rate_limited
 
 SIGNUP_PENDING_SESSION_KEY = "signup_pending_allowed"
 
 
 class RateLimitedLoginView(LoginView):
-    def post(self, request, *args, **kwargs):
-        username = request.POST.get("username", "").strip()
-        if username and is_rate_limited(f"rl:login:{username}", 10, 300):
-            messages.error(request, "Too many login attempts. Try again in 5 minutes.")
-            return redirect("login")
-        return super().post(request, *args, **kwargs)
+    authentication_form = RateLimitedAuthenticationForm
 
 
 def signup(request):

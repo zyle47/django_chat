@@ -7,6 +7,21 @@ LOBBY_GROUP_NAME = "lobby"
 FRIENDS_GROUP_NAME = "friends_global"
 
 
+def user_group_name(user_id):
+    return f"user_{user_id}"
+
+
+def disconnect_user(user_id):
+    """Close every open socket of a user (account disabled or deleted)."""
+    channel_layer = get_channel_layer()
+    if channel_layer is None:
+        return
+    async_to_sync(channel_layer.group_send)(
+        user_group_name(user_id),
+        {"type": "force_disconnect"},
+    )
+
+
 def publish_room_created(room_name):
     channel_layer = get_channel_layer()
     if channel_layer is None:

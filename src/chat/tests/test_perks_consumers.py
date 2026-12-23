@@ -22,15 +22,20 @@ from django.test import TransactionTestCase
 
 from chat.models import ChatRoom, Friendship, UserProfile
 from chat.services import presence
-from chat.services.room_access import ROOM_ACCESS_SESSION_KEY
+from chat.services.room_access import grant_room_access
 from chat.ws.consumers.chat import ChatConsumer
 from chat.ws.consumers.dm import DMConsumer
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
 
-def _chat_communicator(public_id, user, room_name):
-    session = {ROOM_ACCESS_SESSION_KEY: [room_name]} if room_name else {}
+class SimpleSession(dict):
+    modified = False
+
+
+def _chat_communicator(public_id, user, room):
+    session = SimpleSession()
+    grant_room_access(session, room)
     c = WebsocketCommunicator(ChatConsumer.as_asgi(), f"/ws/chat/{public_id}/")
     c.scope["type"] = "websocket"
     c.scope["user"] = user
@@ -79,7 +84,7 @@ class TestChatMessageTier(TransactionTestCase):
         user = await database_sync_to_async(_make_user)(
             username, level=level, superuser=superuser
         )
-        c = _chat_communicator(room.public_id, user, room.name)
+        c = _chat_communicator(room.public_id, user, room)
         await c.connect()
         return c, room, user
 
