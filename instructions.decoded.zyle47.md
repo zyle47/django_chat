@@ -148,20 +148,17 @@ Open crontab:
 crontab -e
 ```
 
-Add these three entries:
+Add this entry:
 
 ```
 */5 * * * * /home/<user>/django_chat/update-django-chat.sh >> /home/<user>/django_chat/update_log.txt 2>&1
-*/5 * * * * cd /home/<user>/django_chat && docker compose exec -T django-chat python manage.py cleanup_expired_images
-*/5 * * * * cd /home/<user>/django_chat && docker compose exec -T django-chat python manage.py cleanup_expired_messages
 ```
 
 Replace `<user>` with your Linux username and the path with wherever you cloned the repo.
 
-What each cron does:
-- **update-django-chat.sh** — checks for new commits on master every 5 min, pulls and restarts django-chat if there are updates (rebuilds image only if requirements.txt changed). Also restarts tor if it becomes unhealthy.
-- **cleanup_expired_images** — deletes images older than 12 hours
-- **cleanup_expired_messages** — deletes messages older than 24 hours
+**update-django-chat.sh** checks for new commits on master every 5 min, pulls and restarts django-chat if there are updates (rebuilds image only if requirements.txt changed). It also restarts tor if it becomes unhealthy. Anyone who can push to master can run code on this machine, so protect the GitHub account with 2FA.
+
+Expired messages, DMs, images, friend requests, deactivated rooms and sessions are deleted by the django-chat container itself every 5 minutes (`manage.py cleanup_expired`). Remove old `cleanup_expired_*` cron entries.
 
 ---
 
@@ -306,10 +303,28 @@ That's it. Your new instance is live on its own unique onion address.
 
 ---
 
+## 14. Optional: only invited people can reach the site
+
+With Tor client authorization, someone who has the onion address but no key can't even open the login page. Recommended for a small private group.
+
+1. Each person creates an x25519 key pair and sends you only the public key (base32).
+2. Put one file per person in `tor-data/authorized_clients/`, for example `alice.auth`:
+   ```
+   descriptor:x25519:<PUBLIC KEY IN BASE32>
+   ```
+3. Restart tor: `docker compose restart tor`.
+4. Tor Browser asks for the private key on the first visit.
+
+As soon as one valid file exists, everyone without a key is locked out.
+
+---
+
 ## Notes
 
 - **Never commit** `tor-data/`, `.env`, `src/db.sqlite3`, or `src/media/` — all gitignored
 - The site is only accessible via the onion address — `127.0.0.1:8000` is not exposed to the host
+- The django-chat container has no internet access; only the tor container does
+- There is no access log, because it would show who chats with whom
 - Tor health is checked every 60 seconds via the control port; the cron watchdog restarts it if unhealthy
 - `restart` alone does not re-read `.env` — always use `docker compose down && docker compose up -d`
 - Django runs with Daphne (ASGI), not `runserver`

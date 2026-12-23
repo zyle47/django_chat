@@ -38,6 +38,8 @@ function closeModal() {
     document.getElementById('delete-modal').classList.remove('open');
     pendingForm = null;
 }
+document.querySelectorAll('[data-roomname]').forEach(btn => btn.addEventListener('click', () => confirmDelete(btn)));
+document.getElementById('modal-cancel').addEventListener('click', closeModal);
 document.getElementById('modal-confirm').addEventListener('click', () => { if (pendingForm) pendingForm.submit(); });
 document.getElementById('delete-modal').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
 

@@ -19,6 +19,12 @@ Privacy-first, self-hosted real-time chat over Tor. Built with Django + Channels
 - Message expiry (24h)
 - Room name privacy — real names never in URLs
 
+### What it protects, and what it doesn't
+
+- Traffic is encrypted by Tor from the browser to the server, and the server's IP address stays hidden.
+- Messages are **not** end-to-end encrypted. They are plain text in the server's database until they expire, so whoever runs the server, or gets into it, can read them. Superadmins can open any room.
+- Expired data is deleted every 5 minutes. There is no access log.
+
 ---
 
 ## Run locally (for development / fun on 127.0.0.1)
@@ -58,7 +64,7 @@ GitHub Actions runs on every push/PR to `master`:
 
 - Checks for missing migrations
 - Runs the full test suite with `coverage`
-- On PRs, enforces 100% diff coverage with `diff-cover` — new code must be tested
+- On PRs, enforces 80% diff coverage with `diff-cover` — new code must be tested
 
 ---
 

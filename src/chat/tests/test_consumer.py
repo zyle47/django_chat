@@ -22,17 +22,21 @@ from django.utils import timezone
 
 from chat.models import ChatMessage, ChatRoom, FriendRequest
 from chat.services import presence
-from chat.services.room_access import ROOM_ACCESS_SESSION_KEY
+from chat.services.room_access import grant_room_access
 from chat.ws.consumers.chat import ChatConsumer
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
 
-def _make_communicator(public_id, user, room_name=None):
+class SimpleSession(dict):
+    modified = False
+
+
+def _make_communicator(public_id, user, room=None):
     """Build a communicator with user and optional session access pre-set."""
-    session = {}
-    if room_name:
-        session = {ROOM_ACCESS_SESSION_KEY: [room_name]}
+    session = SimpleSession()
+    if room:
+        grant_room_access(session, room)
     c = WebsocketCommunicator(ChatConsumer.as_asgi(), f"/ws/chat/{public_id}/")
     c.scope["type"] = "websocket"
     c.scope["user"] = user
@@ -119,7 +123,7 @@ class TestChatConsumerConnect(TransactionTestCase):
         user = await database_sync_to_async(User.objects.create_user)(
             username="alice", password="Pass123", is_active=True
         )
-        c = _make_communicator("a" * 64, user, room_name="ghost")
+        c = _make_communicator("a" * 64, user, room=ChatRoom(pk=1, name="ghost"))
         connected, _ = await c.connect()
         self.assertFalse(connected)
 
@@ -128,7 +132,7 @@ class TestChatConsumerConnect(TransactionTestCase):
         user = await database_sync_to_async(User.objects.create_user)(
             username="alice", password="Pass123", is_active=True
         )
-        # room_name=None → no session entry → access denied
+        # room=None → no session entry → access denied
         c = _make_communicator(room.public_id, user)
         connected, _ = await c.connect()
         self.assertFalse(connected)
@@ -148,7 +152,7 @@ class TestChatConsumerConnect(TransactionTestCase):
         user = await database_sync_to_async(User.objects.create_user)(
             username="alice", password="Pass123", is_active=True
         )
-        c = _make_communicator(room.public_id, user, room_name=room.name)
+        c = _make_communicator(room.public_id, user, room=room)
         connected, _ = await c.connect()
         self.assertTrue(connected)
         await c.disconnect()
@@ -158,7 +162,7 @@ class TestChatConsumerConnect(TransactionTestCase):
         user = await database_sync_to_async(User.objects.create_user)(
             username="alice", password="Pass123", is_active=True
         )
-        c = _make_communicator(room.public_id, user, room_name=room.name)
+        c = _make_communicator(room.public_id, user, room=room)
         await c.connect()
         self.assertTrue(presence.is_user_in_room(room.name, user.id))
         await c.disconnect()
@@ -168,7 +172,7 @@ class TestChatConsumerConnect(TransactionTestCase):
         user = await database_sync_to_async(User.objects.create_user)(
             username="alice", password="Pass123", is_active=True
         )
-        c = _make_communicator(room.public_id, user, room_name=room.name)
+        c = _make_communicator(room.public_id, user, room=room)
         await c.connect()
         await c.disconnect()
         self.assertFalse(presence.is_user_in_room(room.name, user.id))
@@ -184,7 +188,7 @@ class TestChatConsumerMessaging(TransactionTestCase):
         user = await database_sync_to_async(User.objects.create_user)(
             username=username, password="Pass123", is_active=True
         )
-        c = _make_communicator(room.public_id, user, room_name=room.name)
+        c = _make_communicator(room.public_id, user, room=room)
         await c.connect()
         return c, room, user
 
@@ -259,7 +263,7 @@ class TestChatConsumerEditDelete(TransactionTestCase):
 
     async def test_delete_own_message_is_broadcast(self):
         room, alice, bob = await self._setup()
-        c = _make_communicator(room.public_id, alice, room_name=room.name)
+        c = _make_communicator(room.public_id, alice, room=room)
         await c.connect()
 
         await c.send_json_to({"type": "message", "message": "delete me"})
@@ -279,7 +283,7 @@ class TestChatConsumerEditDelete(TransactionTestCase):
         room, alice, bob = await self._setup()
         msg = await self._bob_message(room, bob)
 
-        c = _make_communicator(room.public_id, alice, room_name=room.name)
+        c = _make_communicator(room.public_id, alice, room=room)
         await c.connect()
         # Attempt delete, then send a probe to confirm the consumer is still alive
         # and that the delete event was dropped (not the probe).
@@ -294,7 +298,7 @@ class TestChatConsumerEditDelete(TransactionTestCase):
 
     async def test_edit_own_message_is_broadcast(self):
         room, alice, bob = await self._setup()
-        c = _make_communicator(room.public_id, alice, room_name=room.name)
+        c = _make_communicator(room.public_id, alice, room=room)
         await c.connect()
 
         await c.send_json_to({"type": "message", "message": "original"})
@@ -316,7 +320,7 @@ class TestChatConsumerEditDelete(TransactionTestCase):
         room, alice, bob = await self._setup()
         msg = await self._bob_message(room, bob)
 
-        c = _make_communicator(room.public_id, alice, room_name=room.name)
+        c = _make_communicator(room.public_id, alice, room=room)
         await c.connect()
         # Attempt edit, then probe — the probe should be the first response.
         await c.send_json_to(
@@ -343,7 +347,7 @@ class TestChatConsumerChannelEvents(TransactionTestCase):
         user = await database_sync_to_async(User.objects.create_user)(
             username=username, password="Pass123", is_active=True
         )
-        c = _make_communicator(room.public_id, user, room_name=room.name)
+        c = _make_communicator(room.public_id, user, room=room)
         await c.connect()
         return c, room, user
 
@@ -406,7 +410,7 @@ class TestChatConsumerFriendCommands(TransactionTestCase):
 
     async def test_accept_no_pending_sends_error_whisper(self):
         room, alice, bob = await self._setup("cmd-room1")
-        c = _make_communicator(room.public_id, alice, room_name=room.name)
+        c = _make_communicator(room.public_id, alice, room=room)
         await c.connect()
         await c.send_json_to({"type": "message", "message": "/accept bob"})
         response = await c.receive_json_from()
@@ -416,7 +420,7 @@ class TestChatConsumerFriendCommands(TransactionTestCase):
 
     async def test_reject_no_pending_sends_error_whisper(self):
         room, alice, bob = await self._setup("cmd-room2")
-        c = _make_communicator(room.public_id, alice, room_name=room.name)
+        c = _make_communicator(room.public_id, alice, room=room)
         await c.connect()
         await c.send_json_to({"type": "message", "message": "/reject bob"})
         response = await c.receive_json_from()
@@ -430,7 +434,7 @@ class TestChatConsumerFriendCommands(TransactionTestCase):
             to_user=alice,
             expires_at=timezone.now() + timezone.timedelta(minutes=5),
         )
-        c = _make_communicator(room.public_id, alice, room_name=room.name)
+        c = _make_communicator(room.public_id, alice, room=room)
         await c.connect()
         await c.send_json_to({"type": "message", "message": "/accept bob"})
         response = await c.receive_json_from()
@@ -445,7 +449,7 @@ class TestChatConsumerFriendCommands(TransactionTestCase):
             to_user=alice,
             expires_at=timezone.now() + timezone.timedelta(minutes=5),
         )
-        c = _make_communicator(room.public_id, alice, room_name=room.name)
+        c = _make_communicator(room.public_id, alice, room=room)
         await c.connect()
         await c.send_json_to({"type": "message", "message": "/reject bob"})
         response = await c.receive_json_from()

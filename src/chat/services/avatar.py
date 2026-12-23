@@ -4,6 +4,8 @@ from django.conf import settings
 from django.core.files.base import ContentFile
 from PIL import Image, ImageOps, ImageSequence
 
+ALLOWED_FORMATS = ("JPEG", "PNG", "GIF", "WEBP")
+
 
 def _detect_image_type(header):
     if header[:3] == b"\xff\xd8\xff":
@@ -52,13 +54,19 @@ def process_avatar(uploaded_file, allow_animation=False):
     _prev_max = Image.MAX_IMAGE_PIXELS
     Image.MAX_IMAGE_PIXELS = settings.CHAT_IMAGE_MAX_PIXELS
     try:
-        img = Image.open(uploaded_file)
+        img = Image.open(uploaded_file, formats=ALLOWED_FORMATS)
+        # Pillow itself only warns up to twice the limit.
+        if img.width * img.height > settings.CHAT_IMAGE_MAX_PIXELS:
+            raise ValueError("Avatar image is too large.")
 
         is_animated = (
             allow_animation
             and getattr(img, "is_animated", False)
             and getattr(img, "n_frames", 1) > 1
         )
+
+        if is_animated and img.n_frames > settings.AVATAR_MAX_FRAMES:
+            raise ValueError("Avatar animation has too many frames.")
 
         buf = io.BytesIO()
         if is_animated:

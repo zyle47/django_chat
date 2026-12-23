@@ -1,6 +1,8 @@
 import os
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
+from django.utils.csp import CSP
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -8,6 +10,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR.parent / ".env")
 
 SECRET_KEY = os.environ["SECRET_KEY"]
+if SECRET_KEY == "your-secret-key-here":
+    raise ImproperlyConfigured("Set SECRET_KEY in .env; the example value is public.")
 
 DEBUG = os.getenv("DEBUG", "False") == "True"
 
@@ -49,6 +53,7 @@ REST_FRAMEWORK = {
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -83,6 +88,18 @@ CHANNEL_LAYERS = {
     "default": {
         "BACKEND": "channels.layers.InMemoryChannelLayer",
     }
+}
+
+# ── Cache ──────────────────────────────────────────────────────────────────────
+# Rate-limit counters get a separate, large store so they can't be evicted by
+# flooding. In-memory is enough: the app runs as a single process.
+CACHES = {
+    "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
+    "ratelimit": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "ratelimit",
+        "OPTIONS": {"MAX_ENTRIES": 100_000},
+    },
 }
 
 # ── Database ───────────────────────────────────────────────────────────────────
@@ -139,6 +156,21 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_BROWSER_XSS_FILTER = True  # legacy IE header, harmless elsewhere
 X_FRAME_OPTIONS = "DENY"
 SECURE_REFERRER_POLICY = "same-origin"
+# Everything comes from this site; scripts only from files, never inline. This also
+# keeps the browser from contacting other hosts if a message ever injects markup.
+SECURE_CSP = {
+    "default-src": [CSP.SELF],
+    "script-src": [CSP.SELF],
+    "img-src": [CSP.SELF, "blob:", "data:"],  # previews before an upload
+    "style-src": [CSP.SELF, CSP.UNSAFE_INLINE],
+    "connect-src": [CSP.SELF, "ws://127.0.0.1:*", "ws://localhost:*"],
+    "object-src": [CSP.NONE],
+    "base-uri": [CSP.NONE],
+    "form-action": [CSP.SELF],
+    "frame-ancestors": [CSP.NONE],
+}
+if _onion_host:
+    SECURE_CSP["connect-src"].append(f"ws://{_onion_host}")
 
 # ── Chat image settings ────────────────────────────────────────────────────────
 CHAT_IMAGE_MAX_BYTES = 5 * 1024 * 1024  # 5 MB raw upload limit
@@ -156,6 +188,9 @@ CHAT_MESSAGE_EXPIRY_SECONDS = 86400  # 24 hours
 # ── Avatars & tiers ────────────────────────────────────────────────────────────
 AVATAR_SIZE_PX = 128
 AVATAR_MAX_BYTES = 5 * 1024 * 1024
+AVATAR_MAX_FRAMES = 200  # animated avatars; every frame is decoded and re-encoded
+
+ROOM_PASSWORD_MIN_LENGTH = 8  # new rooms only
 
 ROOM_CREATION_LIMITS = {"bronze": 1, "silver": 5, "gold": 15, "platinum": None}
 ROOM_PURGE_AFTER_DEACTIVATION_DAYS = 5

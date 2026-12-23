@@ -1,3 +1,5 @@
+const IS_SUPERUSER = document.body.dataset.superuser === 'true';
+
 const roomNameInput     = document.getElementById('room-name-input');
 const roomPassInput     = document.getElementById('room-password-input');
 const roomList          = document.getElementById('room-list');

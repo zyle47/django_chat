@@ -11,6 +11,8 @@ function closeModal() {
     pendingForm = null;
 }
 
+document.querySelectorAll('[data-username]').forEach(btn => btn.addEventListener('click', () => confirmDelete(btn)));
+document.getElementById('modal-cancel').addEventListener('click', closeModal);
 document.getElementById('modal-confirm').addEventListener('click', () => {
     if (pendingForm) pendingForm.submit();
 });

@@ -3,7 +3,6 @@ import time
 from collections import deque
 
 from channels.db import database_sync_to_async
-from channels.generic.websocket import AsyncWebsocketConsumer
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.utils import timezone
@@ -11,6 +10,7 @@ from django.utils import timezone
 from chat.models import DirectMessage, DMRead, Friendship
 from chat.services.realtime import FRIENDS_GROUP_NAME
 from chat.services.tiers import effective_level
+from chat.ws.consumers.base import UserWebsocketConsumer
 
 User = get_user_model()
 
@@ -20,7 +20,7 @@ def dm_group_name(user_a_id: int, user_b_id: int) -> str:
     return f"dm_{low}_{high}"
 
 
-class DMConsumer(AsyncWebsocketConsumer):
+class DMConsumer(UserWebsocketConsumer):
     async def connect(self):
         user = self.scope.get("user")
         if user is None or user.is_anonymous:
@@ -53,6 +53,7 @@ class DMConsumer(AsyncWebsocketConsumer):
 
         await self.channel_layer.group_add(self.group_name, self.channel_name)
         await self.channel_layer.group_add(FRIENDS_GROUP_NAME, self.channel_name)
+        await self.join_user_group(self.user_id)
         await self.accept()
         # User just opened the conversation — mark read and notify peer.
         read_at = await self._mark_read()
@@ -66,6 +67,7 @@ class DMConsumer(AsyncWebsocketConsumer):
         )
 
     async def disconnect(self, close_code):
+        await self.leave_user_group()
         if hasattr(self, "group_name"):
             await self.channel_layer.group_discard(self.group_name, self.channel_name)
         await self.channel_layer.group_discard(FRIENDS_GROUP_NAME, self.channel_name)
@@ -79,7 +81,7 @@ class DMConsumer(AsyncWebsocketConsumer):
             await self.close(code=4410)
 
     async def receive(self, text_data=None, bytes_data=None):
-        if not text_data:
+        if not text_data or self.closing:
             return
         try:
             payload = json.loads(text_data)
