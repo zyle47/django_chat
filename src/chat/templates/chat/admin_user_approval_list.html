@@ -91,7 +91,7 @@
                                             {% csrf_token %}
                                             <input type="hidden" name="redirect_query" value="{{ query }}" />
                                             <input type="hidden" name="redirect_sort" value="{{ sort }}" />
-                                            <button class="act-btn permadelete" type="button" data-username="{{ user_row.username }}" onclick="confirmDelete(this)">Delete</button>
+                                            <button class="act-btn permadelete" type="button" data-username="{{ user_row.username }}">Delete</button>
                                         </form>
                                     </div>
                                 </td>
@@ -110,7 +110,7 @@
             <div class="modal-title">Permanent Delete</div>
             <div class="modal-body">Permanently delete <strong id="modal-username"></strong>? This cannot be undone.</div>
             <div class="modal-actions">
-                <button class="act-btn" style="color:var(--muted);border-color:rgba(255,255,255,0.15);" onclick="closeModal()">Cancel</button>
+                <button class="act-btn" style="color:var(--muted);border-color:rgba(255,255,255,0.15);" id="modal-cancel">Cancel</button>
                 <button class="act-btn permadelete" id="modal-confirm">Delete</button>
             </div>
         </div>

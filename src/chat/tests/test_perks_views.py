@@ -71,7 +71,7 @@ def _create_room_and_grant(client, session_key=None):
 def _grant_session_access(client, room):
     """Force session to grant access to this room."""
     session = client.session
-    grant_room_access(session, room.name)
+    grant_room_access(session, room)
     session.save()
 
 

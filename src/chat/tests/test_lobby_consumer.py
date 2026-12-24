@@ -16,11 +16,11 @@ def _communicator(user=None):
 
 
 class TestLobbyConsumerConnect(TransactionTestCase):
-    async def test_anonymous_user_can_connect(self):
+    async def test_anonymous_user_is_rejected(self):
         c = _communicator()
-        connected, _ = await c.connect()
-        self.assertTrue(connected)
-        await c.disconnect()
+        connected, code = await c.connect()
+        self.assertFalse(connected)
+        self.assertEqual(code, 4401)
 
     async def test_authenticated_user_can_connect(self):
         user = await database_sync_to_async(User.objects.create_user)(
@@ -33,12 +33,10 @@ class TestLobbyConsumerConnect(TransactionTestCase):
 
 
 class TestLobbyConsumerEvents(TransactionTestCase):
-    async def _connected(self, username=None):
-        user = None
-        if username:
-            user = await database_sync_to_async(User.objects.create_user)(
-                username=username, password="Pass123", is_active=True
-            )
+    async def _connected(self, username="viewer"):
+        user = await database_sync_to_async(User.objects.create_user)(
+            username=username, password="Pass123", is_active=True
+        )
         c = _communicator(user)
         await c.connect()
         return c, user

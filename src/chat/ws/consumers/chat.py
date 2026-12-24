@@ -3,7 +3,6 @@ import time
 from collections import deque
 
 from channels.db import database_sync_to_async
-from channels.generic.websocket import AsyncWebsocketConsumer
 from django.conf import settings
 from django.utils import timezone
 
@@ -14,11 +13,12 @@ from chat.services.realtime import FRIENDS_GROUP_NAME, LOBBY_GROUP_NAME
 from chat.services.room_access import has_room_access
 from chat.services.room_colors import room_color_for_username
 from chat.services.tiers import effective_level
+from chat.ws.consumers.base import UserWebsocketConsumer
 
 FRIEND_COMMANDS = {"/add", "/accept", "/reject"}
 
 
-class ChatConsumer(AsyncWebsocketConsumer):
+class ChatConsumer(UserWebsocketConsumer):
     async def connect(self):
         user = self.scope.get("user")
         if user is None or user.is_anonymous:
@@ -40,7 +40,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
         session = self.scope.get("session")
         if not user.is_superuser:
-            if session is None or not has_room_access(session, self.room_name):
+            if session is None or not has_room_access(session, room_obj):
                 await self.close(code=4403)
                 return
 
@@ -53,17 +53,22 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
         await self.channel_layer.group_add(self.room_group_name, self.channel_name)
         await self.channel_layer.group_add(FRIENDS_GROUP_NAME, self.channel_name)
+        await self.join_user_group(self.user_id)
         await self.accept()
         presence.join(self.room_name, self.user_id, self.channel_name)
 
     async def disconnect(self, close_code):
-        await self.channel_layer.group_discard(self.room_group_name, self.channel_name)
+        await self.leave_user_group()
+        if hasattr(self, "room_group_name"):
+            await self.channel_layer.group_discard(
+                self.room_group_name, self.channel_name
+            )
         await self.channel_layer.group_discard(FRIENDS_GROUP_NAME, self.channel_name)
         if hasattr(self, "user_id") and hasattr(self, "room_name"):
             presence.leave(self.room_name, self.user_id, self.channel_name)
 
     async def receive(self, text_data=None, bytes_data=None):
-        if not text_data:
+        if not text_data or self.closing:
             return
         try:
             payload = json.loads(text_data)
@@ -430,14 +435,14 @@ class ChatConsumer(AsyncWebsocketConsumer):
     @database_sync_to_async
     def _soft_delete_message(self, msg_id):
         updated = ChatMessage.objects.filter(
-            id=msg_id, username=self.username, is_deleted=False
+            id=msg_id, user_id=self.user_id, is_deleted=False
         ).update(is_deleted=True)
         return updated > 0
 
     @database_sync_to_async
     def _edit_message(self, msg_id, new_text):
         msg = ChatMessage.objects.filter(
-            id=msg_id, username=self.username, is_deleted=False
+            id=msg_id, user_id=self.user_id, is_deleted=False
         ).first()
         if msg is None:
             return None

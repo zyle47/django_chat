@@ -199,6 +199,9 @@ def remove_friend(actor_id: int, peer_username: str):
 
 def unban_friend(actor_id: int, peer_username: str):
     """
+    Lift the block only. Friendship needs a new request, so nobody can become
+    someone's friend by banning and unbanning them.
+
     Codes: ok=True "unbanned" | ok=False "self" | "no_such_user" | "not_banned"
     """
     peer = lookup_user(peer_username)
@@ -212,7 +215,6 @@ def unban_friend(actor_id: int, peer_username: str):
         ).delete()
         if deleted == 0:
             return {"ok": False, "code": "not_banned", "peer_username": peer.username}
-        Friendship.create_between(actor_id, peer.id)
     return {
         "ok": True,
         "code": "unbanned",

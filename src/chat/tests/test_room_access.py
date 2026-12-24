@@ -16,32 +16,41 @@ class _FakeSession(dict):
     modified = False
 
 
+GENERAL = ChatRoom(pk=1, name="general")
+SUPPORT = ChatRoom(pk=2, name="support")
+
+
 class TestRoomAccessService(TestCase):
     def test_empty_session_has_no_access(self):
-        self.assertFalse(has_room_access(_FakeSession(), "general"))
+        self.assertFalse(has_room_access(_FakeSession(), GENERAL))
 
     def test_grant_then_check_returns_true(self):
         session = _FakeSession()
-        grant_room_access(session, "general")
-        self.assertTrue(has_room_access(session, "general"))
+        grant_room_access(session, GENERAL)
+        self.assertTrue(has_room_access(session, GENERAL))
 
     def test_grant_does_not_leak_to_other_rooms(self):
         session = _FakeSession()
-        grant_room_access(session, "general")
-        self.assertFalse(has_room_access(session, "support"))
+        grant_room_access(session, GENERAL)
+        self.assertFalse(has_room_access(session, SUPPORT))
 
     def test_grant_is_idempotent(self):
         session = _FakeSession()
-        grant_room_access(session, "general")
-        grant_room_access(session, "general")
-        self.assertEqual(session[ROOM_ACCESS_SESSION_KEY].count("general"), 1)
+        grant_room_access(session, GENERAL)
+        grant_room_access(session, GENERAL)
+        self.assertEqual(session[ROOM_ACCESS_SESSION_KEY].count("1:general"), 1)
 
     def test_multiple_rooms_can_be_granted(self):
         session = _FakeSession()
-        grant_room_access(session, "general")
-        grant_room_access(session, "support")
-        self.assertTrue(has_room_access(session, "general"))
-        self.assertTrue(has_room_access(session, "support"))
+        grant_room_access(session, GENERAL)
+        grant_room_access(session, SUPPORT)
+        self.assertTrue(has_room_access(session, GENERAL))
+        self.assertTrue(has_room_access(session, SUPPORT))
+
+    def test_new_room_with_the_same_name_needs_its_own_password(self):
+        session = _FakeSession()
+        grant_room_access(session, GENERAL)
+        self.assertFalse(has_room_access(session, ChatRoom(pk=3, name="general")))
 
 
 class TestRoomViewAccessEnforcement(TestCase):

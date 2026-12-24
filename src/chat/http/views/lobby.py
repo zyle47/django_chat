@@ -1,6 +1,7 @@
 import re
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db.models import Count, DateTimeField, Sum
@@ -140,6 +141,13 @@ def enter_room(request):
         if not room_password:
             messages.error(request, "New rooms must have a password.")
             return redirect("index")
+        if len(room_password) < settings.ROOM_PASSWORD_MIN_LENGTH:
+            messages.error(
+                request,
+                "Room password must have at least "
+                f"{settings.ROOM_PASSWORD_MIN_LENGTH} characters.",
+            )
+            return redirect("index")
 
         limit = room_creation_limit(request.user)
         if limit is not None:
@@ -167,7 +175,7 @@ def enter_room(request):
                 room_obj.custom_icon = raw_icon
 
         room_obj.save()
-        grant_room_access(request.session, room_obj.name)
+        grant_room_access(request.session, room_obj)
         return redirect(reverse("room", kwargs={"public_id": room_obj.public_id}))
 
     if room_obj.is_deleted:
@@ -175,10 +183,11 @@ def enter_room(request):
         return redirect("index")
 
     if request.user.is_superuser:
-        grant_room_access(request.session, room_obj.name)
+        grant_room_access(request.session, room_obj)
         return redirect(reverse("room", kwargs={"public_id": room_obj.public_id}))
 
-    rl_key = f"rl:room:{request.session.session_key}:{room_name}"
+    # Per account, not per session: logging in again must not reset the counter.
+    rl_key = f"rl:room:{request.user.id}:{room_obj.id}"
     if is_rate_limited(rl_key, 10, 300):
         messages.error(request, "Too many attempts. Try again in 5 minutes.")
         return redirect("index")
@@ -187,7 +196,7 @@ def enter_room(request):
         messages.error(request, "Invalid room password.")
         return redirect("index")
 
-    grant_room_access(request.session, room_obj.name)
+    grant_room_access(request.session, room_obj)
     return redirect(reverse("room", kwargs={"public_id": room_obj.public_id}))
 
 
